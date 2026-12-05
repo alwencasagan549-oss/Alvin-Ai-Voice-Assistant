@@ -55,8 +55,26 @@ See [Getting the keys](#getting-the-keys) for the full list.
 
 ## Quick start (Windows)
 
-> This guide assumes Windows with **PowerShell** or **Git Bash**. The commands
-> work in both.
+The easiest way is the npm installer:
+
+```powershell
+npm install -g alvin-ai
+alvin
+```
+
+This checks Python 3.12+, creates a venv, installs dependencies, prompts for your API keys
+(**Tavily required**), writes `.env`, and launches Alvin with the holographic HUD hidden.
+Say **"Alvin, wake up"** to reveal the HUD.
+
+If you prefer the local checkout, run `install.ps1` directly:
+
+```powershell
+git clone https://github.com/alwencasagan549-oss/Alvin-Ai-Voice-Assistant.git
+cd Alvin-Ai-Voice-Assistant
+.\install.ps1
+```
+
+Or set up manually:
 
 ### 1. Install Python 3.12
 
@@ -66,22 +84,13 @@ From [python.org](https://www.python.org/downloads/). Verify:
 python --version     # should print Python 3.12.x
 ```
 
-### 2. Clone the repository
-
-```bash
-git clone https://github.com/alwencasagan549-oss/Alvin-Ai-Voice-Assistant.git
-cd Alvin-Ai-Voice-Assistant
-```
-
-### 3. Create a virtual environment and install dependencies
+### 2. Create a virtual environment and install dependencies
 
 ```bash
 python -m venv .venv
 
 # Windows:
 .venv\Scripts\activate
-# macOS / Linux:
-# source .venv/bin/activate
 
 python -m pip install --upgrade pip
 pip install -r requirements.txt
@@ -100,15 +109,13 @@ pip install speechbrain torch torchaudio
 # then set SPEAKER_ENABLED=true in .env
 ```
 
-### 4. Configure the environment
+### 3. Configure the environment
 
 Copy the sample config and fill in your keys:
 
-```bash
+```powershell
 # Windows (PowerShell):
 copy .env.example .env
-# Windows (Git Bash) / macOS / Linux:
-cp .env.example .env
 ```
 
 Open `.env` and set at least one LLM provider:
@@ -134,7 +141,7 @@ and [Configuration](#configuration) for the full list.
 
 > **Never commit `.env`** — it is in `.gitignore` for exactly that reason.
 
-### 5. Start Alvin and talk to it
+### 4. Start Alvin and talk to it
 
 The normal Windows launch is:
 
