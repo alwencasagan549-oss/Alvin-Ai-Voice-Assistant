@@ -6,12 +6,6 @@
 
 set -eo pipefail
 
-# ── If inside a repo checkout, run bin/alvin directly ───────────────────────
-if [ -x "./bin/alvin" ]; then
-  exec bash ./bin/alvin "$@"
-fi
-
-# ── Otherwise, clone the repo to a temp dir and run the installer from there ─
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
