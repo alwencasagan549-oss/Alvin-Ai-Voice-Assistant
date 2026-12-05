@@ -1,0 +1,43 @@
+{
+  "name": "alvin-ai",
+  "version": "1.1.2",
+  "description": "Alvin AI Voice Assistant — low-latency real-time voice assistant with J.A.R.V.I.S.-style holographic HUD. FastAPI backend, PySide6 HUD, React dashboard.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/alwencasagan549-oss/Alvin-Ai-Voice-Assistant.git"
+  },
+  "bugs": {
+    "url": "https://github.com/alwencasagan549-oss/Alvin-Ai-Voice-Assistant/issues"
+  },
+  "bin": {
+    "alvin": "bin/alvin"
+  },
+  "files": [
+    "app/",
+    "alvin_hud.py",
+    "run.py",
+    "run-all.py",
+    "requirements.txt",
+    ".env.example",
+    "bin/",
+    "install.sh",
+    "install.ps1"
+  ],
+  "scripts": {
+    "postinstall": "node -e \"console.log('\\nAlvin AI installed. Run \\'alvin\\' to set up and launch.\\n')\""
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "voice-assistant",
+    "ai",
+    "stt",
+    "llm",
+    "tts",
+    "fastapi",
+    "pyside6",
+    "jarvis"
+  ]
+}

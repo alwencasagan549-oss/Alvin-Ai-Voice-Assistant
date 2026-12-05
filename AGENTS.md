@@ -45,7 +45,7 @@ run.py          Server entrypoint (uvicorn). --mic also opens the live-mic clien
 alvin_hud.py    Desktop HUD frontend (PySide6): main window, live transcript,
                 embedded system-settings dashboard (F2), camera preview (F3).
                 `--hidden` starts it off-screen with the mic armed; it appears
-                when "Alvin, wake up" is heard (used by start.bat).
+                when "Alvin, wake up" is heard (used by bin/alvin.ps1).
 requirements.txt
 .env / .env.example   Runtime config (override per deployment)
 tests/
@@ -210,9 +210,9 @@ true), `BRIEFING_WARMUP` (default true), `BRIEFING_LLM_POLISH` (default false),
 
 ## Web search tool calling
 
-`app.llm` supports web search via tool calling. When `GEMINI_API_KEY` is set,
-Google Gemini's built-in Google Search grounding is the primary search engine;
-otherwise DuckDuckGo is used as a key-free fallback. Results are cached for 5 minutes. Up to 3 search rounds per LLM turn.
+`app.llm` supports web search via tool calling. Tavily is the primary search engine
+when `TAVILY_API_KEY` is set; otherwise DuckDuckGo is used as a key-free fallback.
+Results are cached for 5 minutes. Up to 3 search rounds per LLM turn.
 
 The automatic search gate recognizes the question words **what, how, when,
 who, where, and if** anywhere in the utterance and requires the `web_search`
@@ -490,7 +490,7 @@ python run.py --mic
 # run server only
 python run.py
 # one-click launcher: backend + hidden HUD (appears on "Alvin, wake up")
-start.bat
+.\bin\alvin.ps1
 # health
 curl http://localhost:8000/health
 # lint

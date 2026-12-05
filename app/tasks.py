@@ -20,11 +20,15 @@ log = logging.getLogger("alvin.tasks")
 TASKS_SCOPE = "https://www.googleapis.com/auth/tasks.readonly"
 
 
+TASKS_WRITE_SCOPE = "https://www.googleapis.com/auth/tasks"
+
+
 @dataclass(frozen=True)
 class TaskItem:
     title: str
     due: str = ""
     notes: str = ""
+    id: str = ""
 
 
 def is_configured() -> bool:
@@ -102,6 +106,7 @@ def _fetch_sync(limit: int) -> list[TaskItem]:
             continue
         items.append(
             TaskItem(
+                id=str(task.get("id") or ""),
                 title=title,
                 due=_format_due(task.get("due")),
                 notes=str(task.get("notes") or "").strip()[:200],
@@ -129,3 +134,61 @@ async def fetch_open_tasks(limit: int | None = None) -> list[TaskItem]:
         asyncio.to_thread(_fetch_sync, count),
         timeout=settings.briefing_tasks_timeout_sec,
     )
+
+
+def _task_service():
+    """Build an authenticated Google Tasks service (read/write scope)."""
+    token_path = settings.briefing_tasks_token_path
+    if not os.path.isfile(token_path):
+        raise RuntimeError(
+            f"Google Tasks token not found at {token_path!r}; run "
+            "python scripts/google_tasks_auth.py first"
+        )
+    try:
+        from google.auth.transport.requests import Request
+        from google.oauth2.credentials import Credentials
+        from googleapiclient.discovery import build
+    except ImportError as exc:
+        raise RuntimeError(
+            "Google Tasks support requires google-api-python-client and "
+            "google-auth-oauthlib; reinstall requirements.txt"
+        ) from exc
+
+    credentials = Credentials.from_authorized_user_file(token_path)
+    if not credentials.valid:
+        if credentials.expired and credentials.refresh_token:
+            credentials.refresh(Request())
+        else:
+            raise RuntimeError(
+                "Google Tasks credentials are invalid; re-run "
+                "python scripts/google_tasks_auth.py"
+            )
+
+    return build("tasks", "v1", credentials=credentials, cache_discovery=False)
+
+
+def mark_task_complete(task_id: str) -> None:
+    """Mark a Google Task as completed by its ID.
+
+    Requires an OAuth token with the read/write tasks scope
+    (``https://www.googleapis.com/auth/tasks``). Existing tokens created with
+    the readonly scope must be re-created via ``google_tasks_auth.py``.
+    """
+    service = _task_service()
+    service.tasks().patch(
+        tasklist=settings.briefing_tasks_list or "@default",
+        task=task_id,
+        body={"status": "completed"},
+    ).execute()
+
+
+async def mark_latest_task_complete() -> TaskItem | None:
+    """Mark the most recent open task as complete and return it."""
+    items = await fetch_open_tasks(limit=1)
+    if not items:
+        return None
+    task = items[0]
+    if not task.id:
+        return None
+    await asyncio.to_thread(mark_task_complete, task.id)
+    return task

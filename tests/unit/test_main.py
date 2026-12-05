@@ -281,3 +281,125 @@ async def test_lifespan_cancels_warmup_tasks_on_shutdown(
 
         mock_stt.shutdown.assert_called_once()
         mock_llm.shutdown.assert_called_once()
+
+
+# --- settings control-plane endpoints ------------------------------------- #
+
+
+def test_settings_endpoint_requires_auth(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The settings payload is gated by the same token as the WebSocket."""
+    from app.main import app
+
+    monkeypatch.setattr("app.main.settings.api_key", "secret")
+    client = TestClient(app)
+
+    assert client.get("/api/settings").status_code == 401
+    assert client.get("/api/settings", headers={"X-API-Key": "wrong"}).status_code == 401
+    assert client.get("/api/settings", headers={"X-API-Key": "secret"}).status_code == 200
+    assert client.get("/api/settings", headers={"Authorization": "Bearer secret"}).status_code == 200
+    assert client.get("/api/settings?token=secret").status_code == 200
+
+
+def test_settings_payload_never_returns_secret_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.main import app
+
+    monkeypatch.setattr("app.main.settings.api_key", "secret")
+    monkeypatch.setattr("app.main.settings.cf_api_key", "cf-secret-value")
+    client = TestClient(app)
+
+    response = client.get("/api/settings", headers={"X-API-Key": "secret"})
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["fields"]["cf_api_key"]["value"] is None
+    assert data["fields"]["cf_api_key"]["configured"] is True
+    assert "cf-secret-value" not in response.text
+
+
+def test_write_settings_forwards_values_and_returns_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.main import app
+
+    monkeypatch.setattr("app.main.settings.api_key", "secret")
+    result = {
+        "settings": {"revision": 2},
+        "updated": ["llm_temperature"],
+        "restart_required": [],
+        "warnings": [],
+    }
+    client = TestClient(app)
+
+    assert client.put("/api/settings", json={"values": {"llm_temperature": 0.5}}).status_code == 401
+
+    with patch("app.main.apply_updates", new=AsyncMock(return_value=result)) as apply:
+        response = client.put(
+            "/api/settings",
+            json={"values": {"llm_temperature": 0.5}},
+            headers={"X-API-Key": "secret"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == result
+    apply.assert_awaited_once_with({"llm_temperature": 0.5})
+
+
+def test_write_settings_returns_field_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.main import app
+    from app.settings_store import SettingsValidationError
+
+    monkeypatch.setattr("app.main.settings.api_key", "")
+    client = TestClient(app)
+    failure = SettingsValidationError({"llm_temperature": "must be at most 2"})
+
+    with patch("app.main.apply_updates", new=AsyncMock(side_effect=failure)):
+        response = client.put("/api/settings", json={"values": {"llm_temperature": 9}})
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail["errors"] == {"llm_temperature": "must be at most 2"}
+
+
+def test_brain_test_forwards_the_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.main import app
+
+    monkeypatch.setattr("app.main.settings.api_key", "")
+    probe_result = {
+        "ok": True,
+        "reply": "Brain online.",
+        "provider": "cf",
+        "model": "@cf/meta/llama",
+        "latency_ms": 12.3,
+    }
+    client = TestClient(app)
+
+    with patch("app.main.probe_brain", new=AsyncMock(return_value=probe_result)) as probe:
+        response = client.post("/api/brain/test", json={"prompt": "Are you there?"})
+
+    assert response.status_code == 200
+    assert response.json() == probe_result
+    probe.assert_awaited_once_with("Are you there?")
+
+
+def test_metrics_endpoint_includes_connections(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.main import app
+
+    monkeypatch.setattr("app.main.settings.api_key", "")
+    monkeypatch.setattr("app.main.settings.max_connections", 7)
+    client = TestClient(app)
+
+    with patch("app.main.manager") as mock_manager:
+        mock_manager.active_count = 2
+        response = client.get("/api/metrics")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["connections"] == 2
+    assert data["max_connections"] == 7
+    assert {"uptime_sec", "counters", "llm", "stt", "errors"} <= set(data)

@@ -29,6 +29,7 @@ from groq import AsyncGroq
 
 from .audio_pool import run_in_stt_pool
 from .config import settings
+from .metrics import metrics
 
 log = logging.getLogger("alvin.stt")
 
@@ -530,6 +531,9 @@ class STTService:
                         level_dbfs,
                         result.text[:60],
                     )
+                    metrics.record_stt_turn(
+                        result.model, result.latency_ms, audio_seconds=audio_seconds
+                    )
                     return TranscriptionResult(
                         text="", confidence=0.0, latency_ms=result.latency_ms, model=result.model
                     )
@@ -541,6 +545,9 @@ class STTService:
                     confidence,
                     level_dbfs,
                     text[:50],
+                )
+                metrics.record_stt_turn(
+                    result.model, result.latency_ms, audio_seconds=audio_seconds
                 )
                 return TranscriptionResult(
                     text=text,
@@ -567,6 +574,10 @@ class STTService:
 
         # All backends failed
         log.error("All STT backends failed; last error: %s", last_error)
+        metrics.record_stt_turn(
+            "stt_failed", 0.0, ok=False, audio_seconds=audio_seconds
+        )
+        metrics.record_error("stt", last_error or "all backends failed")
         return TranscriptionResult(
             text="", confidence=0.0, latency_ms=0.0, model="stt_failed"
         )

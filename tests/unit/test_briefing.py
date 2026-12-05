@@ -286,8 +286,15 @@ def test_to_event_carries_structured_sources() -> None:
         "condition": "clear sky",
         "apparent_c": None,
     }
-    assert event["tasks"] == [{"title": "Task", "due": "", "notes": ""}]
+    assert event["tasks"] == [{"title": "Task", "due": "", "notes": "", "id": ""}]
     assert event["emails"] == [
-        {"sender": "Alice", "subject": "Subject", "date": "", "unread": True}
+        {
+            "sender": "Alice",
+            "subject": "Subject",
+            "date": "",
+            "unread": True,
+            "body": "",
+            "sender_email": "",
+        }
     ]
     assert event["errors"] == ["email"]

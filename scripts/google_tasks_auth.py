@@ -1,4 +1,5 @@
-"""Create the OAuth token used by the wake-up briefing to read Google Tasks.
+"""Create the OAuth token used by the wake-up briefing to read and manage
+Google Tasks (including marking tasks complete).
 
 One-time setup:
 
@@ -17,8 +18,9 @@ The script opens a browser for consent and writes the refreshable token to
 
     BRIEFING_TASKS_ENABLED=true
 
-The token grants read-only access (``tasks.readonly``) and is never used to
-modify your task list. ``credentials/`` is gitignored.
+The token grants read/write access to Google Tasks so Alvin can both read your
+open tasks ("what is my task") and mark them complete ("make my task complete").
+``credentials/`` is gitignored.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ import argparse
 import sys
 from pathlib import Path
 
-SCOPES = ["https://www.googleapis.com/auth/tasks.readonly"]
+SCOPES = ["https://www.googleapis.com/auth/tasks"]
 
 
 def _parse_args() -> argparse.Namespace:

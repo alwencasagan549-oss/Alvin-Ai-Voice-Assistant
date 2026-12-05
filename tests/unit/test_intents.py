@@ -74,7 +74,7 @@ def route(text: str, confidence: float | None = 0.95):
          # device query
          ("what time is it", "query_time", {}),
          ("what's the time", "query_time", {}),
-        # HUD reveal (start.bat starts the UI hidden)
+        # HUD reveal (launcher starts the UI hidden)
         ("wake up", "wake_up", {}),
         ("alvin wake up", "wake_up", {}),
         ("wake up now", "wake_up", {}),
@@ -133,6 +133,41 @@ def route(text: str, confidence: float | None = 0.95):
         ("stop it!", "stop", {}),
         ("turn off the lights.", "lights_off", {}),
         ("what's the time?", "query_time", {}),
+        # weather
+        ("what is the weather", "weather", {}),
+        ("what's the weather", "weather", {}),
+        ("tell me the weather", "weather", {}),
+        ("current weather", "weather", {}),
+        # email
+        ("what is my latest email", "email", {}),
+        ("what's my latest email", "email", {}),
+        ("check my email", "email", {}),
+        ("read my email", "email", {}),
+        ("latest email", "email", {}),
+        ("any new email", "email", {}),
+        ("do i have any email", "email", {}),
+        # email reply (search inbox by name, LLM drafts reply, send via SMTP)
+        ("write a reply to alwen", "email_reply", {"name": "alwen"}),
+        ("write reply to alwen", "email_reply", {"name": "alwen"}),
+        ("reply to alwen", "email_reply", {"name": "alwen"}),
+        ("send a reply to alwen", "email_reply", {"name": "alwen"}),
+        ("write an email reply to alwen", "email_reply", {"name": "alwen"}),
+        ("write a reply to John Smith", "email_reply", {"name": "john smith"}),
+        # task
+        ("what is my task", "task", {}),
+        ("what is my latest task", "task", {}),
+        ("what's my latest task", "task", {}),
+        ("what are my tasks", "task", {}),
+        ("what are my latest tasks", "task", {}),
+        ("my tasks", "task", {}),
+        ("list my tasks", "task", {}),
+        ("open tasks", "task", {}),
+        ("do i have any tasks", "task", {}),
+        # mark task complete
+        ("make my task complete", "mark_task_complete", {}),
+        ("mark my task as complete", "mark_task_complete", {}),
+        ("complete my task", "mark_task_complete", {}),
+        ("mark the latest task complete", "mark_task_complete", {}),
     ],
 )
 def test_command_recognized(utterance: str, intent: str, slots: dict) -> None:
@@ -251,6 +286,11 @@ def test_supported_intents_cover_the_registry() -> None:
         "set_volume",
         "lights_on",
         "lights_off",
+        "weather",
+        "email",
+        "email_reply",
+        "task",
+        "mark_task_complete",
     ):
         assert intent in SUPPORTED_INTENTS
 

@@ -11,10 +11,11 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '127.0.0.1',
       proxy: {
-        '/api/health': {
+        // The backend serves /api/health, /api/settings, /api/brain/test and
+        // /api/metrics directly, so no path rewrite is needed.
+        '/api': {
           target: httpTarget,
           changeOrigin: true,
-          rewrite: (path) => path.replace(/^\/api\/health/, '/health'),
         },
         '/ws/transcribe': {
           target: wsTarget,

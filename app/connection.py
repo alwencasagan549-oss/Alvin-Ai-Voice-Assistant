@@ -33,6 +33,7 @@ import signal
 import subprocess
 import time
 from collections import deque
+from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass
 
 import cv2
@@ -63,11 +64,15 @@ from .llm import (
     build_system_prompt,
     llm_service,
 )
+from .metrics import metrics
 from .web_search import WEB_SEARCH_TOOL_SCHEMA
 from .speaker import get_speaker_service
 from .stt import STTService, audio_dbfs
 from .tts import synthesize_stream
 from .vad import FRAME_SAMPLES, VADStreamDetector
+from .weather import fetch_weather
+from .email_source import fetch_latest_emails, search_emails_by_name, send_email_reply
+from .tasks import fetch_open_tasks, mark_latest_task_complete
 from .youtube import fallback_search_url, resolve_stream_url, search_youtube
 
 # Initial capacity of the per-connection audio accumulator, in samples
@@ -269,7 +274,7 @@ class Connection:
         self.detector = detector
         self.language = language
         # True when this socket belongs to the PySide6 HUD (the client announces
-        # itself in its ``config`` frame). A HUD started hidden by start.bat
+        # itself in its ``config`` frame). A HUD started hidden by bin/alvin.ps1
         # already owns the microphone; "wake up" should reveal that window
         # instead of spawning a second one.
         self.is_hud_client = False
@@ -578,6 +583,13 @@ class Connection:
             # closed its popup) and no spoken confirmation (button action).
             log.info("camera_close control frame; clearing camera state")
             self._close_camera_state()
+        elif ctype == "text_command":
+            # HUD typed a command into the text box. Route it through the same
+            # deterministic intent router as voice transcripts, then fall
+            # through to the LLM brain when no intent matches.
+            text = data.get("text")
+            if isinstance(text, str) and text.strip():
+                await self._handle_text_command(text.strip())
         # Unknown control messages are ignored for forward compatibility.
 
     async def _set_ptt_active(self, active: bool) -> None:
@@ -1401,6 +1413,10 @@ class Connection:
         the user's only feedback, and after a mute it explains how to get
         the assistant back.
         """
+        metrics.inc("intent_matches")
+        if match.intent == "wake":
+            metrics.inc("wake_words")
+
         if match.intent in ASSISTANT_SIDE_EFFECT_INTENTS:
             await self._cancel_ongoing_turn()
 
@@ -1435,7 +1451,7 @@ class Connection:
             return
 
         if match.intent == "wake_up":
-            # Tell the client first. A HUD started hidden (``start.bat``) uses
+            # Tell the client first. A HUD started hidden (``bin/alvin.ps1``) uses
             # this event to reveal its window; only clients that are not the
             # HUD need a brand-new HUD process spawned for them.
             await self._send_raw({
@@ -1531,15 +1547,232 @@ class Connection:
         # on the server (the browser clock is not authoritative) instead of
         # routing it through the LLM path.
         if match.intent == "query_time":
-            now = time.strftime("%I:%M %p").lstrip("0")
+            # Surigao City is in the Philippines (UTC+8); answer with the local
+            # time there instead of the server's clock. Philippines does not
+            # observe DST, so a fixed offset is correct year-round.
+            now = datetime.now(timezone(timedelta(hours=8))).strftime("%I:%M %p").lstrip("0")
             await self._send_raw({
                 "type": "command",
                 "intent": "query_time",
-                "slots": {"time": now},
+                "slots": {"time": now, "timezone": "Asia/Manila"},
                 "raw": match.raw,
                 "normalized": match.normalized,
             })
-            await self._start_tts(f"It is {now}.")
+            await self._start_tts(f"It is {now} in Surigao City.")
+            return
+
+        if match.intent == "weather":
+            # Reuse the existing weather API (Open-Meteo geocode + MET Norway
+            # forecast) that the wake-up briefing uses. Answer from the server
+            # instead of spending an LLM round-trip on a factual query.
+            try:
+                report = await fetch_weather()
+            except Exception:
+                log.exception("weather intent failed")
+                report = None
+            if report is None:
+                await self._start_tts("I could not check the weather right now, sir.")
+                return
+            temperature = round(report.temperature_c)
+            speech = (
+                f"The weather in {report.location} is {temperature} degrees Celsius, "
+                f"{report.condition}."
+            )
+            await self._start_tts(speech)
+            await self._send_raw(
+                {
+                    "type": "command",
+                    "intent": "weather",
+                    "slots": {
+                        "location": report.location,
+                        "temperature_c": report.temperature_c,
+                        "condition": report.condition,
+                    },
+                    "raw": match.raw,
+                    "normalized": match.normalized,
+                }
+            )
+            return
+
+        if match.intent == "email":
+            # Reuse the existing IMAP briefing source (app.email_source) to
+            # read the newest inbox header without marking it read.
+            try:
+                items = await fetch_latest_emails(limit=1)
+            except Exception:
+                log.exception("email intent failed")
+                items = []
+            if not items:
+                await self._start_tts("I could not check your email right now, sir.")
+                return
+            first = items[0]
+            sender = first.sender or "someone"
+            subject = first.subject or "no subject"
+            speech = f"Your latest email is from {sender}, about {subject}."
+            await self._start_tts(speech)
+            await self._send_raw(
+                {
+                    "type": "command",
+                    "intent": "email",
+                    "slots": {
+                        "sender": first.sender,
+                        "subject": first.subject,
+                        "date": first.date,
+                        "unread": first.unread,
+                    },
+                    "raw": match.raw,
+                    "normalized": match.normalized,
+                }
+            )
+            return
+
+        if match.intent == "email_reply":
+            # Search the inbox for emails related to the named person, have the
+            # LLM analyze the most recent match and draft a reply, then send it
+            # via SMTP.
+            name = (match.slots.get("name") or "").strip()
+            if not name:
+                await self._start_tts("I didn't catch a name. Say, for example, write a reply to alwen.")
+                return
+            try:
+                matches = await search_emails_by_name(name, limit=10)
+            except Exception:
+                log.exception("email reply search failed")
+                matches = []
+            if not matches:
+                await self._start_tts(f"I couldn't find any emails related to {name} in your inbox, sir.")
+                await self._send_raw({
+                    "type": "command",
+                    "intent": "email_reply",
+                    "slots": {"name": name, "matched": 0},
+                    "raw": match.raw,
+                    "normalized": match.normalized,
+                })
+                return
+            latest = matches[0]
+            sender = latest.sender or "someone"
+            subject = latest.subject or "no subject"
+            body = latest.body or ""
+            if not body:
+                await self._start_tts(f"I found an email from {sender} about {subject}, but I could not read its body, sir.")
+                return
+            # Ask the LLM to analyze the email and draft a reply.
+            prompt = (
+                "You are Alvin, a helpful voice assistant. The user wants to reply "
+                f"to an email from {sender} with the subject '{subject}'.\n\n"
+                "Email body:\n---\n"
+                f"{body}\n---\n\n"
+                "Write a short, polite, natural reply suitable for reading aloud over text-to-speech. "
+                "No markdown, no emojis, no subject line, no greeting like 'Dear' unless appropriate. "
+                "Just the reply body, 2-4 sentences."
+            )
+            try:
+                reply_text = await llm_service.generate_response(
+                    prompt,
+                    max_tokens=200,
+                    temperature=0.7,
+                )
+            except Exception:
+                log.exception("LLM reply generation failed")
+                await self._start_tts("I couldn't generate a reply right now, sir.")
+                return
+            if not reply_text or not reply_text.strip():
+                await self._start_tts("The reply came back empty, sir. Please try again.")
+                return
+            reply_text = reply_text.strip()
+            reply_subject = f"Re: {subject}"
+            try:
+                sent = await send_email_reply(latest.sender_email or latest.sender, reply_subject, reply_text)
+            except Exception:
+                log.exception("email reply send failed")
+                sent = False
+            if not sent:
+                await self._start_tts("I couldn't send the reply. Make sure SMTP is configured in .env, sir.")
+                return
+            await self._start_tts(f"I've sent a reply to {sender}, sir.")
+            await self._send_raw({
+                "type": "command",
+                "intent": "email_reply",
+                "slots": {
+                    "name": name,
+                    "sender": latest.sender,
+                    "sender_email": latest.sender_email,
+                    "subject": latest.subject,
+                    "reply_subject": reply_subject,
+                    "matched": len(matches),
+                },
+                "raw": match.raw,
+                "normalized": match.normalized,
+            })
+            return
+
+        if match.intent == "task":
+            # Reuse the existing Google Tasks briefing source (app.tasks) to
+            # list open tasks without an LLM round-trip.
+            try:
+                items = await fetch_open_tasks()
+            except Exception:
+                log.exception("task intent failed")
+                items = []
+            if not items:
+                await self._start_tts("You don't have any open tasks right now, sir.")
+                return
+            count = len(items)
+            noun = "task" if count == 1 else "tasks"
+            titles = "; ".join(item.title for item in items[:5])
+            speech = f"You have {count} open {noun}: {titles}."
+            await self._start_tts(speech)
+            await self._send_raw(
+                {
+                    "type": "command",
+                    "intent": "task",
+                    "slots": {
+                        "count": count,
+                        "tasks": [
+                            {"title": item.title, "due": item.due, "id": item.id}
+                            for item in items
+                        ],
+                    },
+                    "raw": match.raw,
+                    "normalized": match.normalized,
+                }
+            )
+            return
+
+        if match.intent == "mark_task_complete":
+            # Mark the latest open Google Task as completed.
+            try:
+                items = await fetch_open_tasks(limit=1)
+            except Exception:
+                log.exception("task intent failed")
+                await self._start_tts("I couldn't reach your task list right now, sir.")
+                return
+            if not items:
+                await self._start_tts("You don't have any open tasks right now, sir.")
+                return
+            # There are open tasks — try to mark the latest one complete.
+            try:
+                completed = await mark_latest_task_complete()
+            except Exception:
+                log.exception("mark task complete failed")
+                await self._start_tts(
+                    "I couldn't mark your task as complete right now, sir."
+                )
+                return
+            speech = f"I've marked '{completed.title}' as complete, sir."
+            await self._start_tts(speech)
+            await self._send_raw(
+                {
+                    "type": "command",
+                    "intent": "mark_task_complete",
+                    "slots": {
+                        "task_id": completed.id,
+                        "title": completed.title,
+                    },
+                    "raw": match.raw,
+                    "normalized": match.normalized,
+                }
+            )
             return
 
         if match.intent == "shutdown_laptop":
@@ -1941,6 +2174,41 @@ class Connection:
         match = route_command(text, confidence=1.0, allowed=MIC_CONTROL_INTENTS, wake_word_ok=True)
         if match is not None:
             await self._dispatch_command(match)
+
+    async def _handle_text_command(self, text: str) -> None:
+        """Route a typed text command through intents, then LLM if no match.
+
+        Mirrors _handle_final_utterance for voice, but without VAD, speaker ID,
+        echo guard, or camera mode — text input is intentional and direct.
+        """
+        if not text.strip():
+            return
+        if self.stopping:
+            return
+
+        # Try deterministic intent routing first.
+        now = time.monotonic()
+        wake_ok = now < self._wake_armed_until
+        match = route_command(text, confidence=1.0, wake_word_ok=wake_ok)
+        if match is not None:
+            await self._dispatch_command(match)
+            return
+
+        # Fall through to the LLM brain.
+        messages = build_messages(
+            self.history, text, max_history=settings.max_llm_history
+        )
+        self.history = ConversationHistory(
+            messages, max_history=settings.max_llm_history
+        )
+
+        if llm_service.enabled:
+            self._spawn_llm_turn(
+                messages, fallback_text=text, camera_mode=False
+            )
+        else:
+            if settings.tts_auto_speak:
+                await self._start_tts(text)
 
     def _spawn_llm_turn(self, messages: list[MessageParam], fallback_text: str, camera_mode: bool = False, model_override: str | None = None, max_tokens: int | None = None, temperature: float | None = None) -> None:
         """Spawn a background task that streams the LLM reply to TTS.

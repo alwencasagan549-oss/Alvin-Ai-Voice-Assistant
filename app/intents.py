@@ -270,6 +270,64 @@ _QUERY_TIME_RE = re.compile(
     r"|current\s+time)$",
     re.IGNORECASE,
 )
+# "what is the weather" / "what's the weather" / "tell me the weather"
+# / "current weather" — served by the existing weather API (app.weather).
+_WEATHER_RE = re.compile(
+    r"^(?:"
+    r"what(?:'s| is)\s+the\s+weather(?:\s+like)?"
+    r"|tell\s+me\s+(?:the\s+)?weather"
+    r"|current\s+weather"
+    r")$",
+    re.IGNORECASE,
+)
+# "what is my latest email" / "check my email" / "read my email" / variations
+# — served by the existing IMAP briefing source (app.email_source).
+_EMAIL_RE = re.compile(
+    r"^(?:"
+    r"what(?:'s| is)\s+my\s+(?:latest\s+)?email"
+    r"|what(?:'s| is)\s+my\s+(?:latest\s+)?email\s+(?:right\s+now)?"
+    r"|check\s+my\s+emails?"
+    r"|read\s+my\s+emails?"
+    r"|latest\s+email"
+    r"|(?:any\s+)?new\s+email"
+    r"|do\s+i\s+have\s+(?:any\s+)?email"
+    r")$",
+    re.IGNORECASE,
+)
+# "write a reply to alwen" / "reply to alwen" / "send a reply to alwen" / etc.
+# Captures the recipient name as a slot; served by the email reply flow
+# (app.email_source search + LLM reply generation + SMTP send).
+_EMAIL_REPLY_RE = re.compile(
+    r"^(?:"
+    r"write\s+(?:a\s+|an\s+)?(?:email\s+)?reply\s+to"
+    r"|reply\s+to"
+    r"|send\s+(?:a\s+)?reply\s+to"
+    r")\s+(?P<name>.+)$",
+    re.IGNORECASE,
+)
+# "what is my task" / "what are my tasks" / "my tasks" / "list my tasks" / variations
+# — served by the existing Google Tasks briefing source (app.tasks).
+_TASK_RE = re.compile(
+    r"^(?:"
+    r"what(?:'s| is| are)\s+my\s+(?:latest\s+|open\s+)?task"
+    r"|what(?:'s| is| are)\s+my\s+(?:latest\s+|open\s+)?tasks"
+    r"|(?:list\s+)?my\s+tasks"
+    r"|(?:any\s+)?open\s+tasks?"
+    r"|do\s+i\s+have\s+(?:any\s+)?tasks?"
+    r")$",
+    re.IGNORECASE,
+)
+# "make my task complete" / "mark my task as complete" / "complete my task" / variations
+# — marks the latest open Google Task as completed.
+_MARK_TASK_COMPLETE_RE = re.compile(
+    r"^(?:"
+    r"make\s+my\s+task\s+complete"
+    r"|mark\s+my\s+task\s+(?:as\s+)?complete"
+    r"|complete\s+my\s+task"
+    r"|mark\s+(?:the\s+)?(?:latest\s+)?task\s+complete"
+    r")$",
+    re.IGNORECASE,
+)
 
 # Show dashboard command: "show dashboard", "show the dashboard", "open dashboard",
 # "display dashboard", "alvin show dashboard", "alvin show your dashboard",
@@ -480,6 +538,15 @@ _COMMANDS: tuple[_Command, ...] = (
     _Command("play_youtube", _PLAY_SONG_QUALIFIED_RE, "Playing on YouTube."),
     _Command("play_youtube", _PLAY_ANY_SONG_RE,       "Playing on YouTube."),
     _Command("query_time", _QUERY_TIME_RE),
+    _Command("weather", _WEATHER_RE),
+    _Command("email", _EMAIL_RE),
+    _Command("email_reply", _EMAIL_REPLY_RE),
+    _Command("task", _TASK_RE),
+    _Command(
+        "mark_task_complete",
+        _MARK_TASK_COMPLETE_RE,
+        "Marking your task complete.",
+    ),
     _Command("wake_up", _WAKE_UP_RE, "Waking up for you, sir."),
     _Command("show_home", _SHOW_HOME_RE, action="focus_hud"),
     _Command("show_dashboard", _SHOW_DASHBOARD_RE, "Opening your dashboard."),

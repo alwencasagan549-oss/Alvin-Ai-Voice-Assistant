@@ -38,12 +38,14 @@ Alvin also includes:
 - **A microphone and speakers.**
 - **At least one LLM provider key**:
   - **Cloudflare Workers AI** — default primary (free tier)
-  - **Kilo AI** — fallback provider
+  - **Kilo AI** — fallback provider ([key](https://app.kilo.ai))
   - *(optional)* **NVIDIA NIM** — extra fallback
 - **Speech-to-text keys are optional**: Groq is the default cloud provider,
   Cloudflare Workers AI can be primary instead, and local `faster-whisper`
   remains the offline fallback.
-- **Node.js + npm** only if you want the React dashboard.
+- **Tavily API key — required** for web search: https://tavily.com
+- **Node.js + npm** only if you want the React dashboard, or to install Alvin
+  from npm (`npm install -g alvin-ai`).
 - **VLC, mpv, or ffplay** only if you want local ad-free YouTube playback;
   without one, videos open in the browser.
 
@@ -136,11 +138,12 @@ and [Configuration](#configuration) for the full list.
 
 The normal Windows launch is:
 
-```bat
-start.bat
+```powershell
+.\bin\alvin.ps1
+# or: npm install -g alvin-ai && alvin
 ```
 
-`start.bat` starts the backend and launches the **holographic HUD hidden**, so
+`bin/alvin.ps1` starts the backend and launches the **holographic HUD hidden**, so
 nothing pops up on launch. The microphone stays live in the background. Say
 **"Alvin, wake up"** to reveal the HUD.
 
@@ -153,7 +156,7 @@ Other launcher options:
 # Visible HUD
 python run-all.py --hud
 
-# Hidden HUD (same behavior as start.bat)
+# Hidden HUD
 python run-all.py --hud --hidden
 
 # Backend only
@@ -228,6 +231,66 @@ so they need no microphone.
 
 ---
 
+## Quick start (Linux)
+
+The fastest way to get Alvin running on Linux is the one-command installer:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/alwencasagan549-oss/Alvin-Ai-Voice-Assistant/main/install.sh | bash
+```
+
+Or clone and run locally:
+
+```bash
+git clone https://github.com/alwencasagan549-oss/Alvin-Ai-Voice-Assistant.git
+cd Alvin-Ai-Voice-Assistant
+./install.sh
+```
+
+The installer will:
+
+1. Check for **Python 3.12+**
+2. Create a virtual environment at `.venv`
+3. Install dependencies from `requirements.txt`
+4. Prompt you for API keys (**Tavily is required**; Groq/Cloudflare/Kilo/NVIDIA are optional but recommended)
+5. Write `.env`
+6. Launch the backend + holographic HUD
+
+Say **"Alvin, wake up"** to reveal the HUD.
+
+### Manual Linux setup
+
+If you prefer to do it yourself:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
+cp .env.example .env
+# Edit .env and set at least TAVILY_API_KEY and one LLM provider key
+python run-all.py --hud
+```
+
+## Install via npm
+
+Alvin is published as an npm wrapper package. You still need Python 3.12+
+pre-installed; npm only drives the setup and launch:
+
+```bash
+npm install -g alvin-ai
+alvin
+```
+
+This runs the same Linux installer logic (`bin/alvin`): checks Python,
+creates the venv, installs dependencies, prompts for keys, writes `.env`, and
+launches Alvin. On Windows the same package provides `bin/alvin.ps1`.
+
+> The `.env` file is never committed — it is gitignored and written locally
+> only, on your machine.
+
+---
+
 ## Getting the keys
 
 | Provider | Purpose | Where to get it | Env var |
@@ -236,7 +299,7 @@ so they need no microphone.
 | **Kilo AI** | LLM fallback | Kilo AI dashboard | `LLM_API_KEY` |
 | **Groq** | Default speech-to-text | https://console.groq.com/keys | `GROQ_API_KEY` |
 | **NVIDIA NIM** *(optional)* | Extra LLM provider | https://build.nvidia.com | `NVIDIA_API_KEY`, `NVIDIA_ENABLED=true` |
-| **Tavily** *(optional)* | Web search tool | https://tavily.com | `TAVILY_API_KEY` |
+| **Tavily** *(required)* | Web search tool | https://tavily.com | `TAVILY_API_KEY` |
 | **DuckDuckGo** | Key-free web search fallback | None needed | — |
 | **edge-tts** | Text-to-speech | None needed — online Microsoft voice endpoint | — |
 | **Piper** | Local TTS fallback | None needed after model download | — |
@@ -391,7 +454,7 @@ commented list). The ones you'll most often touch:
 | `WAKE_WORD_WINDOW_SEC` | `0.0` | Seconds the command router stays armed after a wake word |
 | `WAKE_SPEAK_ACK` | `true` | Speak "Yes?" when only the wake word is said |
 | `ECHO_MODE` | `filter` | `"gate"` = drop mic audio during playback, `"filter"` = drop echoes, `"off"` = disable |
-| `TAVILY_API_KEY` | *(empty)* | Tavily web search key; `GEMINI_API_KEY` is accepted as a fallback alias. Unset → DuckDuckGo only |
+| `TAVILY_API_KEY` | *(required)* | Tavily web search key. Required for web search; DuckDuckGo remains the free fallback |
 | `SPEAKER_ENABLED` | `false` | Enable speaker identification using ECAPA-TDNN embeddings |
 | `YOUTUBE_ADFREE` | `true` | Resolve a direct stream for ad-free playback |
 | `YOUTUBE_AUDIO_ONLY` | `true` | Audio-only playback (less bandwidth, faster start) |
@@ -441,7 +504,7 @@ app/
 alvin_hud.py      PySide6 holographic HUD (hidden-start wake-up flow)
 run.py            Server entrypoint (uvicorn); --mic also opens the live-mic client
 run-all.py        Combined launcher: backend + optional HUD / mic
-start.bat         Windows one-click launcher (HUD hidden until "Alvin, wake up")
+bin/alvin.ps1     Windows installer + launcher (HUD hidden until "Alvin, wake up")
 alvin-ai-dashboard/  React + Vite dashboard
 tests/            unit / integration / manual-client suites
 scripts/          Benchmarks, speaker CLI, voice catalogue, shared audio playback
@@ -466,9 +529,9 @@ Scripts:
 - **First run downloads a Whisper model** (the local fallback) into
   `~/.cache/huggingface`. That one-time download happens before the first
   fallback transcription.
-- **The HUD does not appear at launch.** That is intentional with `start.bat`:
-  it starts hidden. Say **"Alvin, wake up"** or run `python run-all.py --hud` to
-  show it immediately.
+- **The HUD does not appear at launch.** That is intentional with `bin/alvin.ps1`
+  (and `start.bat` before it): it starts hidden. Say **"Alvin, wake up"** or run
+  `python run-all.py --hud` to show it immediately.
 - **Muting the mic:** saying "mute" (or "unmute the mic") sets
   `mute_mic`/`unmute_mic` on the server. In `mute_mic` mode the client keeps the
   microphone stream open but the server stops sending its audio to the STT
