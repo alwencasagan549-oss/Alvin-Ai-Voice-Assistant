@@ -1,6 +1,6 @@
 # Alvin AI Voice Assistant
 
-**Current release: v1.1.2** — adds the wake-up briefing.
+**Current release: v1.1.3** — adds npm installer + Linux/Windows launchers, Tavily required key.
 
 A low-latency, real-time voice assistant with a J.A.R.V.I.S.-style holographic
 desktop UI. Speak into your microphone and Alvin transcribes you, thinks with a
