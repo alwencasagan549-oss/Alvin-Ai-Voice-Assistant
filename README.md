@@ -1,6 +1,6 @@
 # Alvin AI Voice Assistant
 
-**Current release: v1.1.3** — adds Linux/Windows launchers, Tavily required key.
+**Current release: v1.1.5** — adds a clickable Linux desktop launcher.
 
 A low-latency, real-time voice assistant with a J.A.R.V.I.S.-style holographic
 desktop UI. Speak into your microphone and Alvin transcribes you, thinks with a
@@ -542,5 +542,5 @@ Scripts:
 
 ## Roadmap
 
-The **wake-up briefing** shipped in v1.1.2. v1.1.3 is the current release; this
+The **wake-up briefing** shipped in v1.1.2. v1.1.5 is the current release; this
 README describes the current working tree.
