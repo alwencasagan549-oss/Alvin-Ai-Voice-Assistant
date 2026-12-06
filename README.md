@@ -1,6 +1,6 @@
 # Alvin AI Voice Assistant
 
-**Current release: v1.1.3** — adds npm installer + Linux/Windows launchers, Tavily required key.
+**Current release: v1.1.3** — adds Linux/Windows launchers, Tavily required key.
 
 A low-latency, real-time voice assistant with a J.A.R.V.I.S.-style holographic
 desktop UI. Speak into your microphone and Alvin transcribes you, thinks with a
@@ -44,8 +44,7 @@ Alvin also includes:
   Cloudflare Workers AI can be primary instead, and local `faster-whisper`
   remains the offline fallback.
 - **Tavily API key — required** for web search: https://tavily.com
-- **Node.js + npm** only if you want the React dashboard, or to install Alvin
-  from npm (`npm install -g alvin-ai`).
+- **Node.js + npm** only if you want the React dashboard.
 - **VLC, mpv, or ffplay** only if you want local ad-free YouTube playback;
   without one, videos open in the browser.
 
@@ -55,18 +54,7 @@ See [Getting the keys](#getting-the-keys) for the full list.
 
 ## Quick start (Windows)
 
-The easiest way is the npm installer:
-
-```powershell
-npm install -g alvin-ai
-alvin
-```
-
-This checks Python 3.12+, creates a venv, installs dependencies, prompts for your API keys
-(**Tavily required**), writes `.env`, and launches Alvin with the holographic HUD hidden.
-Say **"Alvin, wake up"** to reveal the HUD.
-
-If you prefer the local checkout, run `install.ps1` directly:
+Run the local installer directly:
 
 ```powershell
 git clone https://github.com/alwencasagan549-oss/Alvin-Ai-Voice-Assistant.git
@@ -147,7 +135,6 @@ The normal Windows launch is:
 
 ```powershell
 .\bin\alvin.ps1
-# or: npm install -g alvin-ai && alvin
 ```
 
 `bin/alvin.ps1` starts the backend and launches the **holographic HUD hidden**, so
@@ -278,23 +265,6 @@ cp .env.example .env
 # Edit .env and set at least TAVILY_API_KEY and one LLM provider key
 python run-all.py --hud
 ```
-
-## Install via npm
-
-Alvin is published as an npm wrapper package. You still need Python 3.12+
-pre-installed; npm only drives the setup and launch:
-
-```bash
-npm install -g alvin-ai
-alvin
-```
-
-This runs the same Linux installer logic (`bin/alvin`): checks Python,
-creates the venv, installs dependencies, prompts for keys, writes `.env`, and
-launches Alvin. On Windows the same package provides `bin/alvin.ps1`.
-
-> The `.env` file is never committed — it is gitignored and written locally
-> only, on your machine.
 
 ---
 
