@@ -50,7 +50,7 @@ Write-Host "✓ Python $versionOutput detected" -ForegroundColor Green
 # ── 2. Create venv ──────────────────────────────────────────────────────────
 $VENV_DIR = Join-Path $PROJECT_DIR ".venv"
 
-if (-not (Test-Path (Join-Path $VENV_DIR "python.exe"))) {
+if (-not (Test-Path (Join-Path $VENV_DIR "Scripts\python.exe"))) {
     Write-Host ""
     Write-Host "Creating virtual environment at .venv ..."
     & $pythonCmd.Source -m venv $VENV_DIR
@@ -59,7 +59,7 @@ if (-not (Test-Path (Join-Path $VENV_DIR "python.exe"))) {
     Write-Host "✓ Virtual environment already exists" -ForegroundColor Green
 }
 
-$venvPython = Join-Path $VENV_DIR "python.exe"
+$venvPython = Join-Path $VENV_DIR "Scripts\python.exe"
 $venvScripts = Join-Path $VENV_DIR "Scripts"
 
 # ── 3. Install dependencies ─────────────────────────────────────────────────
