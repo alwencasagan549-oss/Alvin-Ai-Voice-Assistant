@@ -248,11 +248,15 @@ The installer will:
 3. Install dependencies from `requirements.txt`
 4. Prompt you for API keys (**Tavily is required**; Groq/Cloudflare/Kilo/NVIDIA are optional but recommended)
 5. Write `.env`
-6. Ask whether Alvin should start automatically when you sign in (Linux only)
-7. Launch the backend + holographic HUD
+6. Create an Alvin AI desktop shortcut and app-menu entry
+7. Ask whether Alvin should start automatically when you sign in (Linux only)
+8. Launch the backend + holographic HUD
 
 If enabled, Alvin starts hidden after desktop sign-in and appears when you say
 **"Alvin, wake up"**. This creates a user-level XDG autostart entry.
+The desktop shortcut opens Alvin with the HUD visible.
+If Alvin is already running from this installation, clicking the shortcut
+stops that instance cleanly before starting it again.
 
 Say **"Alvin, wake up"** to reveal the HUD.
 

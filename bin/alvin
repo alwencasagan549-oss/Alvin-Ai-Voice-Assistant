@@ -164,7 +164,10 @@ if [ "${SKIP_KEYS:-0}" != "1" ]; then
   echo "✓ .env written at $ENV_FILE"
 fi
 
-# ── 5.1 Optional login startup ──────────────────────────────────────────────
+# ── 5.1 Desktop launcher ────────────────────────────────────────────────────
+"$VENV_DIR/bin/python" "$PROJECT_DIR/scripts/install_linux_desktop_launcher.py"
+
+# ── 5.2 Optional login startup ──────────────────────────────────────────────
 if [[ "$(uname -s)" == "Linux" && "${ALVIN_ENABLE_AUTOSTART:-0}" == "1" ]]; then
   CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
   if [[ "$CONFIG_HOME" != /* ]]; then

@@ -58,3 +58,5 @@ speaker_profiles.pkl
 piper_voices/
 
 graphify-out/
+
+tests/
