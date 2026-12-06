@@ -1,4 +1,4 @@
-# Alvin AI — Windows installer + launcher.
+﻿# Alvin AI — Windows installer + launcher.
 #
 # Checks Python, creates a venv, installs dependencies, prompts for API keys,
 # writes .env, and launches the Alvin backend + holographic HUD.
