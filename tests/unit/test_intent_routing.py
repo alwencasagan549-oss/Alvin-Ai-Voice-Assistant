@@ -113,6 +113,28 @@ def test_set_volume_carries_the_slot(monkeypatch: pytest.MonkeyPatch) -> None:
     assert commands[0]["slots"] == {"volume": 40}
 
 
+def test_query_time_speaks_surigao_city_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _disable_llm(monkeypatch)
+    monkeypatch.setattr(settings, "intent_speak_confirmation", False)
+    ws, conn = _connection()
+    spoken: list[str] = []
+
+    async def fake_tts(text) -> None:
+        spoken.append(text)
+
+    monkeypatch.setattr(conn, "_start_tts", fake_tts)
+
+    asyncio.run(conn._handle_final_utterance("what time is it", 0.95))
+
+    commands = [event for event in ws.json if event.get("type") == "command"]
+    assert commands and commands[0]["intent"] == "query_time"
+    assert commands[0]["slots"]["timezone"] == "Asia/Manila"
+    assert spoken, "should speak the time"
+    assert "Surigao City" in spoken[0]
+
+
 def test_hud_client_announces_itself_in_the_config_frame() -> None:
     _ws, conn = _connection()
     assert conn.is_hud_client is False
@@ -390,7 +412,7 @@ def test_open_ended_utterance_reaches_the_llm(monkeypatch: pytest.MonkeyPatch) -
     ws, conn = _connection()
 
     async def scenario() -> None:
-        await conn._handle_final_utterance("what is the weather like", 0.95)
+        await conn._handle_final_utterance("how is the weather today", 0.95)
         if conn.llm_task is not None:
             await conn.llm_task
 
@@ -429,7 +451,7 @@ def test_web_search_call_sends_fixed_acknowledgement(
     ws, conn = _connection()
 
     async def scenario() -> None:
-        await conn._handle_final_utterance("what is the weather like", 0.95)
+        await conn._handle_final_utterance("how is the weather today", 0.95)
         if conn.llm_task is not None:
             await conn.llm_task
 
@@ -439,6 +461,85 @@ def test_web_search_call_sends_fixed_acknowledgement(
     assert responses[0]["text"] == WEB_SEARCH_ACK
     assert responses[1]["text"] == "Here is the information you requested."
     assert ws.binary, "the acknowledgement and answer must be spoken"
+
+
+def test_email_reply_searches_inbox_and_sends_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _disable_llm(monkeypatch)
+    monkeypatch.setattr(settings, "intent_speak_confirmation", False)
+    ws, conn = _connection()
+
+    from app.email_source import EmailItem
+
+    # No-op TTS so we don't try to synthesize audio.
+    async def fake_start_tts(text: str, voice: str | None = None) -> None:
+        return None
+
+    monkeypatch.setattr(conn, "_start_tts", fake_start_tts)
+
+    # Mock email search: one match from "Alwen Smith".
+    async def fake_search(name: str, limit: int = 10) -> list[EmailItem]:
+        return [
+            EmailItem(
+                sender="Alwen Smith",
+                subject="Project update",
+                body="Hi Alvin, can we meet tomorrow to discuss the project?",
+                sender_email="alwen@example.com",
+            )
+        ]
+
+    monkeypatch.setattr(connection_mod, "search_emails_by_name", fake_search)
+
+    # Mock LLM reply generation.
+    async def fake_generate(
+        text: str, *, max_tokens=None, temperature=None, messages=None
+    ) -> str:
+        return "Sure, I can meet tomorrow at 2pm."
+
+    monkeypatch.setattr(llm_service, "generate_response", fake_generate)
+
+    # Mock SMTP send.
+    async def fake_send(to_email: str, subject: str, body: str) -> bool:
+        return True
+
+    monkeypatch.setattr(connection_mod, "send_email_reply", fake_send)
+
+    asyncio.run(conn._handle_final_utterance("write a reply to alwen", 0.95))
+
+    commands = [event for event in ws.json if event.get("type") == "command"]
+    assert len(commands) == 1
+    assert commands[0]["intent"] == "email_reply"
+    assert commands[0]["slots"]["name"] == "alwen"
+    assert commands[0]["slots"]["sender"] == "Alwen Smith"
+    assert commands[0]["slots"]["sender_email"] == "alwen@example.com"
+    assert commands[0]["slots"]["subject"] == "Project update"
+    assert commands[0]["slots"]["matched"] == 1
+    assert commands[0]["slots"]["reply_subject"] == "Re: Project update"
+
+
+def test_email_reply_no_match(monkeypatch: pytest.MonkeyPatch) -> None:
+    _disable_llm(monkeypatch)
+    monkeypatch.setattr(settings, "intent_speak_confirmation", False)
+    ws, conn = _connection()
+
+    async def fake_start_tts(text: str, voice: str | None = None) -> None:
+        return None
+
+    monkeypatch.setattr(conn, "_start_tts", fake_start_tts)
+
+    async def fake_search(name: str, limit: int = 10) -> list:
+        return []
+
+    monkeypatch.setattr(connection_mod, "search_emails_by_name", fake_search)
+
+    asyncio.run(conn._handle_final_utterance("write a reply to alwen", 0.95))
+
+    commands = [event for event in ws.json if event.get("type") == "command"]
+    assert len(commands) == 1
+    assert commands[0]["intent"] == "email_reply"
+    assert commands[0]["slots"]["name"] == "alwen"
+    assert commands[0]["slots"]["matched"] == 0
 
 
 def test_low_confidence_transcript_falls_back_to_the_llm(

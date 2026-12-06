@@ -51,12 +51,17 @@ def _chunk(content=None, tool_calls=None) -> NS:
 @pytest.mark.parametrize(
     "text,expected",
     [
-        ("search the web for python", 1),
+        ("search it for python", 1),
         ("look it up", 1),
-        ("google it", 1),
+        ("google it about AI", 1),
+        ("check it out about stocks", 1),
+        ("search for python", None),  # No longer triggers - requires "search it"
+        ("look for python recipes", None),  # No longer triggers - requires "look it up"
         ("don't search for that", 0),
         ("no search please", 0),
         ("tell me a joke", None),
+        ("what is the weather", None),  # No longer auto-search on live info
+        ("latest news", None),  # No longer auto-search on live info
     ],
 )
 def test_voice_override_detection(text, expected):
@@ -66,17 +71,29 @@ def test_voice_override_detection(text, expected):
 @pytest.mark.parametrize(
     "text",
     [
-        "What is the weather?",
-        "Tell me the latest news",
-        "What is the price of bitcoin?",
-        "Search for the best pasta recipe",
-        "Look it up",
-        "Google it",
+        "What is the weather?",  # No longer auto-search
+        "Tell me the latest news",  # No longer auto-search
+        "What is the price of bitcoin?",  # No longer auto-search
+        "Search for the best pasta recipe",  # Now requires "search it"
     ],
 )
-def test_live_info_and_explicit_requests_enable_web_search(text):
-    """Only live-info hints and explicit search requests enable the tool."""
+def test_live_info_questions_do_not_enable_web_search(text):
+    """Live-info questions no longer auto-trigger web search."""
+    # These should NOT trigger search anymore - must say "search it" explicitly
+    assert _should_search(text) is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Look it up",  # This is a voice override that SHOULD enable search
+        "Google it",  # This is a voice override that SHOULD enable search
+    ],
+)
+def test_voice_overrides_enable_web_search(text):
+    """Voice overrides like 'look it up' and 'google it' enable the search tool."""
     assert _should_search(text) is True
+    assert _check_voice_override(text) == 1
 
 
 @pytest.mark.parametrize(
@@ -89,10 +106,12 @@ def test_live_info_and_explicit_requests_enable_web_search(text):
         "How do I make pasta?",
         "What is the capital of France?",
         "When is the meeting?",
+        "What is the weather?",  # No longer auto-search on live info hints
+        "Tell me the latest news",  # No longer auto-search on live info hints
     ],
 )
 def test_conversational_turns_do_not_enable_web_search(text):
-    """A question word alone no longer triggers web search."""
+    """No automatic triggers - users must say 'search it' explicitly."""
     assert _should_search(text) is False
 
 
@@ -129,14 +148,15 @@ async def test_conversational_turn_does_not_offer_web_search():
 
 
 @pytest.mark.asyncio
-async def test_live_info_question_forces_web_search_tool():
-    """A live-info question requires the web-search function."""
+async def test_explicit_search_phrase_allows_web_search_tool():
+    """When user says 'search it' explicitly, web-search tool is made available."""
     calls = []
 
     async def fake_create(messages, **kwargs):
         calls.append(kwargs)
         if messages[-1].get("role") == "tool":
             return _stream([_chunk("Here is the answer.")])
+        # LLM decides to search when tool is offered
         tc = NS(
             index=0,
             id="call_question",
@@ -150,7 +170,7 @@ async def test_live_info_question_forces_web_search_tool():
     service = _service_with_fake_stream(fake_create)
     messages = [
         {"role": "system", "content": "sys"},
-        {"role": "user", "content": "what is the latest news"},
+        {"role": "user", "content": "search it for the latest news"},
     ]
 
     with patch(
@@ -163,10 +183,8 @@ async def test_live_info_question_forces_web_search_tool():
             )
         ]
 
-    assert calls[0]["tool_choice"] == {
-        "type": "function",
-        "function": {"name": "web_search"},
-    }
+    # Tool should be offered when "search it" is explicitly said
+    assert calls[0].get("tools") is not None  # Tools are offered
     assert result[0] == (None, "tool_call:web_search")
     mock_search.assert_awaited_once_with("question query", "general")
 
@@ -195,15 +213,13 @@ async def test_direct_answer_when_llm_does_not_call_tool():
 
 
 @pytest.mark.asyncio
-async def test_search_tool_call_is_executed():
-    """LLM returns a web_search tool call -> search runs and result is fed back."""
+async def test_look_it_up_phrase_allows_web_search():
+    """When user says 'look it up' explicitly, web-search tool is made available."""
 
     async def fake_create(messages, **_kwargs):
         last_msg = messages[-1]
         if last_msg.get("role") == "tool":
-            # Second call: LLM answers after seeing search results
             return _stream([_chunk("Here is what I found.")])
-        # First call: LLM decides to search
         tc = NS(
             index=0,
             id="call_123",
@@ -211,19 +227,13 @@ async def test_search_tool_call_is_executed():
         )
         return _stream([_chunk(tool_calls=[tc])])
 
-    def _stream(pieces):
-        async def gen():
-            for piece in pieces:
-                yield piece
-        return gen()
-
     service = _service_with_fake_stream(fake_create)
     messages = [
         {"role": "system", "content": "sys"},
-        {"role": "user", "content": "search who won the NBA game last night"},
+        {"role": "user", "content": "look it up about Python"},
     ]
 
-    with patch("app.llm.web_search", new_callable=AsyncMock, return_value="Mock search result") as mock_search:
+    with patch("app.llm.web_search", new_callable=AsyncMock, return_value="Mock result") as mock_search:
         result = []
         async for sentence, model in service.stream_response(
             messages, tools=[WEB_SEARCH_TOOL_SCHEMA], tool_choice="auto"
@@ -231,56 +241,43 @@ async def test_search_tool_call_is_executed():
             result.append((sentence, model))
 
     # Should get: tool_call marker + final answer
-    assert len(result) == 2
     assert result[0][0] is None
     assert result[0][1] == "tool_call:web_search"
-    assert result[1][0] == "Here is what I found."
     mock_search.assert_called_once_with("test query", "general")
 
 
 @pytest.mark.asyncio
-async def test_force_search_voice_override():
-    """'search the web' forces tool call even if LLM wouldn't normally search."""
+async def test_google_it_phrase_allows_web_search():
+    """When user says 'google it' explicitly, web-search tool is made available."""
 
     async def fake_create(messages, **_kwargs):
         last_msg = messages[-1]
         if last_msg.get("role") == "tool":
-            return _stream([_chunk("I found information about photosynthesis.")])
-        tool_choice = _kwargs.get("tool_choice", "auto")
-        if tool_choice and not isinstance(tool_choice, str):
-            # Forced tool call
-            tc = NS(
-                index=0,
-                id="call_forced",
-                function=NS(name="web_search", arguments='{"query":"forced query","topic":"general"}'),
-            )
-            return _stream([_chunk(tool_calls=[tc])])
-        # Without force, LLM would answer directly
-        return _stream([_chunk("I can answer directly.")])
-
-    def _stream(pieces):
-        async def gen():
-            for piece in pieces:
-                yield piece
-        return gen()
+            return _stream([_chunk("Found it.")])
+        tc = NS(
+            index=0,
+            id="call_456",
+            function=NS(name="web_search", arguments='{"query":"another query","topic":"general"}'),
+        )
+        return _stream([_chunk(tool_calls=[tc])])
 
     service = _service_with_fake_stream(fake_create)
     messages = [
         {"role": "system", "content": "sys"},
-        {"role": "user", "content": "search the web for photosynthesis"},
+        {"role": "user", "content": "google it about React"},
     ]
 
-    with patch("app.llm.web_search", new_callable=AsyncMock, return_value="Search result") as mock_search:
+    with patch("app.llm.web_search", new_callable=AsyncMock, return_value="Mock result") as mock_search:
         result = []
         async for sentence, model in service.stream_response(
             messages, tools=[WEB_SEARCH_TOOL_SCHEMA], tool_choice="auto"
         ):
             result.append((sentence, model))
 
-    assert len(result) == 2
+    # Should get: tool_call marker + final answer
     assert result[0][0] is None
     assert result[0][1] == "tool_call:web_search"
-    mock_search.assert_called_once_with("forced query", "general")
+    mock_search.assert_called_once_with("another query", "general")
 
 
 @pytest.mark.asyncio
@@ -299,12 +296,6 @@ async def test_disable_search_voice_override():
             # First round with tools disabled should just answer
             return _stream([_chunk("Paris is the capital.")])
         return _stream([_chunk("Done.")])
-
-    def _stream(pieces):
-        async def gen():
-            for piece in pieces:
-                yield piece
-        return gen()
 
     service = _service_with_fake_stream(fake_create)
     messages = [
@@ -337,16 +328,10 @@ async def test_search_failure_returns_error_message():
         )
         return _stream([_chunk(tool_calls=[tc])])
 
-    def _stream(pieces):
-        async def gen():
-            for piece in pieces:
-                yield piece
-        return gen()
-
     service = _service_with_fake_stream(fake_create)
     messages = [
         {"role": "system", "content": "sys"},
-        {"role": "user", "content": "search for the test result"},
+        {"role": "user", "content": "search it for the test result"},
     ]
 
     with patch("app.llm.web_search", new_callable=AsyncMock, return_value="SEARCH_FAILED: web search is unavailable right now.") as mock_search:

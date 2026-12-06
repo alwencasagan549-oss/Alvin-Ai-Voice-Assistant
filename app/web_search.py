@@ -1,16 +1,10 @@
 """Web search for the Alvin voice assistant.
 
-Gemini CLI (primary) + DuckDuckGo (fallback), 5-minute in-memory cache,
-formatted for LLM tool calls.
+Tavily (primary, when a key is configured) + DuckDuckGo (fallback),
+5-minute in-memory cache, formatted for LLM tool calls.
 
-The primary path shells out to the free Gemini CLI
-(`npm install -g @google/gemini-cli`), the same integration the
-``gemini-bridge`` MCP server exposes: the query is piped to the CLI on stdin,
-the CLI uses its built-in Google Search grounding tool, and the final answer
-is read from stdout. CLI noise (retry logs, tool warnings) arrives on stderr
-and is discarded. Authentication is whatever the CLI is configured with —
-either a logged-in personal Google account or the ``GEMINI_API_KEY`` it picks
-up from the project ``.env``.
+DuckDuckGo requires no API key and is always available as the key-free
+fallback path.
 """
 
 from __future__ import annotations
@@ -19,11 +13,8 @@ import asyncio
 import contextlib
 import logging
 import os
-import re
-import shutil
 import time
 from dataclasses import dataclass
-from pathlib import Path
 
 log = logging.getLogger("alvin.web_search")
 
@@ -33,12 +24,6 @@ _SEARCH_TIMEOUT = 5.0     # DuckDuckGo budget, seconds
 _DEFAULT_MAX_RESULTS = 3
 _SNIPPET_LEN = 400
 
-# The CLI pays node startup + CLI init on every call (~2-5 s) and the model
-# may run several search rounds. Keep it short so DDG gets a turn quickly.
-_DEFAULT_CLI_TIMEOUT = 8.0
-
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
 
 @dataclass
 class SearchResult:
@@ -47,132 +32,6 @@ class SearchResult:
     content: str
     domain: str
     published: str | None = None
-
-
-# ── Gemini CLI ────────────────────────────────────────────────────────────
-_URL_RE = re.compile(r"https?://\S+")
-
-
-def _cli_timeout() -> float:
-    raw = (os.getenv("GEMINI_CLI_TIMEOUT_SEC") or "").strip()
-    if not raw:
-        return _DEFAULT_CLI_TIMEOUT
-    try:
-        value = float(raw)
-    except ValueError:
-        return _DEFAULT_CLI_TIMEOUT
-    return value if value > 0 else _DEFAULT_CLI_TIMEOUT
-
-
-def _gemini_cli_path() -> str | None:
-    """Locate the ``gemini`` executable; ``None`` means not installed."""
-    return shutil.which("gemini")
-
-
-def _build_search_prompt(query: str, topic: str) -> str:
-    topic_note = (
-        "Focus on the latest news and recent developments."
-        if topic == "news"
-        else "Prefer authoritative sources."
-    )
-    return (
-        "Use the Google Search tool to research the query below, then answer "
-        f"from what you find. {topic_note}\n"
-        f"Query: {query}\n\n"
-        "Respond with a concise plain-prose answer (no markdown), then a "
-        "'Sources:' heading followed by the source URLs, one per line."
-    )
-
-
-def _split_answer_and_sources(
-    text: str, max_results: int
-) -> tuple[str, list[SearchResult]]:
-    """Split CLI output into ``(answer, results)``.
-
-    Everything before the ``Sources:`` heading is the answer; each URL line
-    after it becomes a SearchResult. If no heading is present the whole text
-    is the answer and no results are returned.
-    """
-    marker = re.compile(r"^sources?:\s*$", re.IGNORECASE | re.MULTILINE)
-    match = marker.search(text)
-    if not match:
-        return text.strip(), []
-
-    answer = text[: match.start()].strip()
-    results: list[SearchResult] = []
-    for line in text[match.end() :].splitlines():
-        line = line.strip().lstrip("-•* ").strip()
-        if not line:
-            continue
-        url_match = _URL_RE.search(line)
-        if not url_match:
-            continue
-        url = url_match.group(0).rstrip(").,;")
-        label = (line[: url_match.start()] or "").strip(" -:•*")
-        results.append(SearchResult(
-            title=label or _extract_domain(url),
-            url=url,
-            content="",
-            domain=_extract_domain(url),
-        ))
-        if len(results) >= max_results:
-            break
-    return answer, results
-
-
-async def _gemini_search(
-    query: str, topic: str, max_results: int
-) -> tuple[list[SearchResult], str | None]:
-    """Run the query through the Gemini CLI with Google Search grounding.
-
-    Returns ``(results, answer)``. Returns empty on any failure so the caller
-    falls back to DuckDuckGo. Raises only on the asyncio timeout path, which
-    the caller also treats as a fallback signal.
-    """
-    cli = _gemini_cli_path()
-    if cli is None:
-        log.warning(
-            "Gemini CLI not found; install with: npm install -g @google/gemini-cli"
-        )
-        return [], None
-
-    topic = _normalize_topic(topic)
-    cmd = [cli]
-    model = (os.getenv("GEMINI_MODEL") or "").strip()
-    if model:
-        cmd += ["-m", model]
-
-    process = await asyncio.create_subprocess_exec(
-        *cmd,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-        cwd=_PROJECT_ROOT,
-    )
-    try:
-        stdout, _ = await asyncio.wait_for(
-            process.communicate(
-                _build_search_prompt(query, topic).encode("utf-8")
-            ),
-            timeout=_cli_timeout(),
-        )
-    except asyncio.TimeoutError:
-        process.kill()
-        await process.wait()
-        raise
-
-    if process.returncode != 0:
-        log.warning(
-            "Gemini CLI exited with code %s for %r", process.returncode, query
-        )
-        return [], None
-
-    text = stdout.decode("utf-8", errors="replace").strip()
-    if not text:
-        return [], None
-
-    answer, results = _split_answer_and_sources(text, max_results)
-    return results, answer or None
 
 
 # ── Tavily primary ───────────────────────────────────────────────────────
@@ -242,7 +101,7 @@ def _get_ddg_cls():
     _ddg_import_failed = True
     log.error(
         "Neither 'ddgs' nor 'duckduckgo-search' is installed; "
-        "web search will only work when the Gemini CLI succeeds."
+        "web search will be unavailable."
     )
     return None
 
@@ -271,7 +130,7 @@ def _format_results(
         return "No results found."
 
     lines: list[str] = []
-    # The Gemini answer (already grounded in live search) is the
+    # The provider answer (already grounded in live search) is the
     # highest-signal line for the LLM.
     if answer:
         lines.append(f"Summary: {answer}")
@@ -373,7 +232,7 @@ async def web_search(
     tavily_task: asyncio.Task | None = None
     ddg_task: asyncio.Task | None = None
 
-    tavily_key = os.getenv("TAVILY_API_KEY") or os.getenv("GEMINI_API_KEY")
+    tavily_key = os.getenv("TAVILY_API_KEY")
     if tavily_key:
         tavily_task = asyncio.create_task(_tavily_search(query, topic, max_results, tavily_key))
     ddg_task = asyncio.create_task(_duckduckgo_search(query, topic, max_results))
@@ -437,10 +296,10 @@ WEB_SEARCH_TOOL_SCHEMA = {
     "function": {
         "name": "web_search",
         "description": (
-            "Search the web for current information. Use 'topic=news' for current "
-            "events, recent news, live scores, prices, rankings, or anything that "
-            "changes frequently. Use 'topic=general' for stable knowledge, how-to "
-            "guides, or explanations."
+            "Search the web for current information. Only used when you explicitly "
+            "say 'search it', 'look it up', 'google it', or 'check it out'. "
+            "Use 'topic=news' for current events, live scores, weather, sports, or "
+            "prices. Use 'topic=general' for how-to guides or explanations."
         ),
         "parameters": {
             "type": "object",

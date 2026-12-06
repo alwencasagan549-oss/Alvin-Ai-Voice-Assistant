@@ -290,6 +290,13 @@ class PiperTTS:
             self._loaded = True
             return False
 
+    def reset(self) -> None:
+        """Unload the cached voice so a voice or model-path change takes effect."""
+        self._voice = None
+        self._model_path = None
+        self._config_path = None
+        self._loaded = False
+
     def synthesize_pcm(self, text: str) -> bytes | None:
         """Synthesize text to 16 kHz mono 16-bit PCM bytes."""
         if not self._load() or self._voice is None:

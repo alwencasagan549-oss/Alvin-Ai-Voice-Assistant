@@ -59,6 +59,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QPushButton,
     QSizeGrip,
@@ -1063,6 +1064,9 @@ class LogPanel(HoloPanel):
 
 
 class CommandBar(HoloPanel):
+    #: Emitted when the user types a command and presses Enter.
+    command_submitted = Signal(str)
+
     def __init__(self):
         super().__init__(None)
         row = QHBoxLayout()
@@ -1079,12 +1083,33 @@ class CommandBar(HoloPanel):
         col.addStretch(1)
         col.addWidget(self.caption)
         col.addWidget(self.partial)
+
+        self.command_input = QLineEdit()
+        self.command_input.setPlaceholderText("Type a command…")
+        self.command_input.setFont(make_font("mono", 11, False, 1))
+        self.command_input.setStyleSheet(
+            "QLineEdit { background: rgba(2,9,18,200); color: #dff8ff; "
+            "border: 1px solid rgba(0,229,255,140); border-radius: 4px; "
+            "padding: 4px 8px; selection-background-color: #00e5ff; "
+            "selection-color: #020912; }"
+            "QLineEdit:focus { border: 1px solid #00e5ff; }"
+            "QLineEdit::placeholder { color: rgba(0,229,255,150); }"
+        )
+        self.command_input.returnPressed.connect(self._on_command_submitted)
+        col.addWidget(self.command_input)
+
         col.addStretch(1)
         row.addLayout(col, 3)
 
         self.wave = WaveStrip()
         row.addWidget(self.wave, 2)
         self.lay.addLayout(row)
+
+    def _on_command_submitted(self):
+        text = self.command_input.text().strip()
+        if text:
+            self.command_submitted.emit(text)
+            self.command_input.clear()
 
     def set_idle(self, listening):
         if listening:
@@ -1514,7 +1539,7 @@ class AlvinWindow(QMainWindow):
         bar_row = QHBoxLayout()
         bar_row.setContentsMargins(20, 0, 20, 20)
         self.cmd = CommandBar()
-        self.cmd.setFixedHeight(96)
+        self.cmd.setFixedHeight(120)
         bar_row.addWidget(self.cmd)
         root.addLayout(bar_row)
 
@@ -1548,6 +1573,7 @@ class AlvinWindow(QMainWindow):
         w.camera_frame_requested.connect(self._on_camera_frame_requested)
         self.hud.clicked.connect(self.toggle_mic)
         self.cmd.mic_btn.clicked.connect(self.toggle_mic)
+        self.cmd.command_submitted.connect(self._on_text_command)
         self.titlebar.system_btn.clicked.connect(self.open_system_window)
         self.titlebar.camera_btn.clicked.connect(self.toggle_camera)
 
@@ -1560,7 +1586,7 @@ class AlvinWindow(QMainWindow):
         self._mic_t = self._out_t = 0.0
         self._mic = self._out = 0.0
         self._last = time.perf_counter()
-        # Hidden start.bat mode arms the mic before the window exists; reflect
+        # Hidden-start mode arms the mic before the window exists; reflect
         # the real state so the button does not look muted after reveal.
         self.cmd.mic_btn.setChecked(worker.is_listening)
         self.cmd.set_idle(worker.is_listening)
@@ -1606,7 +1632,7 @@ class AlvinWindow(QMainWindow):
             self.close()
 
     def reveal(self):
-        """Bring the HUD on screen fullscreen (it starts hidden under start.bat)."""
+        """Bring the HUD on screen fullscreen (it starts hidden under bin/alvin.ps1)."""
         self.showFullScreen()
         self.raise_()
         self.activateWindow()
@@ -1644,10 +1670,20 @@ class AlvinWindow(QMainWindow):
         else:
             self.cmd.partial.set_text("Microphone muted.", rgba(CYAN, 170))
 
+    def _on_text_command(self, text):
+        """Send a typed command to the backend via WebSocket.
+
+        The text is logged as a user message and dispatched to the server as a
+        ``text_command`` control frame so the intent router and LLM can process
+        it the same way a spoken transcript would be.
+        """
+        self.worker.send_json({"type": "text_command", "text": text})
+        self.log.add_user(text)
+
     # -- system settings / camera -------------------------------------------
     def _on_command(self, intent, slots):
         if intent == "wake_up":
-            # start.bat launches the HUD hidden; it appears on "Alvin, wake up".
+            # bin/alvin.ps1 launches the HUD hidden; it appears on "Alvin, wake up".
             self.reveal()
         elif intent == "show_home":
             # "go back to homepage": dismiss pop-ups, return to the main UI.
@@ -1885,7 +1921,7 @@ if __name__ == "__main__":
     hidden = "--hidden" in sys.argv[1:]
     worker = BackendWorker()
     if hidden:
-        # start.bat mode: the window is off-screen, but the microphone must be
+        # Hidden-start mode: the window is off-screen, but the microphone must be
         # armed so "Alvin, wake up" can be heard. The server answers with a
         # ``wake_up`` command, which calls AlvinWindow.reveal().
         worker.is_listening = True

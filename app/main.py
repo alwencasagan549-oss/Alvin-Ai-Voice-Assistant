@@ -22,16 +22,26 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketException, status
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketException, status
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from .audio_pool import shutdown_pools
 from .briefing import briefing_service
 from .config import settings
 from .connection import Connection, manager, verify_token
 from .llm import llm_service
+from .metrics import metrics
 from .intents import SUPPORTED_INTENTS
+from .settings_store import (
+    SettingsValidationError,
+    apply_updates,
+    auth_matches,
+    get_payload,
+    probe_brain,
+)
 from .speaker import get_speaker_service, shutdown_speaker_service
 from .stt import stt_service
 from .tts import warm_up as tts_warm_up
@@ -51,6 +61,38 @@ if not logging.getLogger().handlers:
 def cloud_primary_enabled() -> bool:
     """True when Cloudflare STT is enabled as primary."""
     return settings.cf_stt_enabled and settings.cf_stt_use_as_primary
+
+
+class SettingsUpdateBody(BaseModel):
+    """Batch of setting changes submitted by the dashboard."""
+
+    values: dict[str, Any]
+
+
+class BrainTestBody(BaseModel):
+    """Optional prompt for the live brain probe."""
+
+    prompt: str | None = None
+
+
+def require_api_auth(request: Request) -> None:
+    """Reject settings/metrics requests when WebSocket auth is enabled.
+
+    Accepts the same tokens as the WebSocket endpoint (``X-API-Key``,
+    ``Authorization: Bearer``, or ``?token=``) so the dashboard can bootstrap
+    with ``VITE_API_KEY``.
+    """
+    if not settings.auth_required:
+        return
+    supplied = request.headers.get("x-api-key")
+    if not supplied:
+        authorization = request.headers.get("authorization", "")
+        if authorization.lower().startswith("bearer "):
+            supplied = authorization[7:].strip()
+    if not supplied:
+        supplied = request.query_params.get("token")
+    if not auth_matches(supplied):
+        raise HTTPException(status_code=401, detail="unauthorized")
 
 
 @asynccontextmanager
@@ -210,6 +252,44 @@ async def health() -> JSONResponse:
             },
         }
     )
+
+
+@app.get("/api/settings")
+async def read_settings(request: Request) -> JSONResponse:
+    """Return the editable settings schema, current values and provider status."""
+    require_api_auth(request)
+    return JSONResponse(get_payload())
+
+
+@app.put("/api/settings")
+async def write_settings(body: SettingsUpdateBody, request: Request) -> JSONResponse:
+    """Validate and apply setting changes live, then persist them to ``.env``."""
+    require_api_auth(request)
+    try:
+        result = await apply_updates(body.values)
+    except SettingsValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "Some settings were rejected.", "errors": exc.errors},
+        ) from exc
+    return JSONResponse(result)
+
+
+@app.post("/api/brain/test")
+async def test_brain(body: BrainTestBody, request: Request) -> JSONResponse:
+    """Send one tiny prompt through the live provider chain."""
+    require_api_auth(request)
+    return JSONResponse(await probe_brain(body.prompt or "Reply with exactly: Brain online."))
+
+
+@app.get("/api/metrics")
+async def read_metrics(request: Request) -> JSONResponse:
+    """Return rolling turn telemetry for the dashboard's monitor view."""
+    require_api_auth(request)
+    snapshot = metrics.snapshot()
+    snapshot["connections"] = manager.active_count
+    snapshot["max_connections"] = settings.max_connections
+    return JSONResponse(snapshot)
 
 
 @app.websocket("/ws/transcribe")

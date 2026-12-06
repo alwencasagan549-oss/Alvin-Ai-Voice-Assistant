@@ -96,13 +96,27 @@ def test_gate_mode_drops_audio_while_speaking() -> None:
     assert guard.should_accept_audio() is False
 
 
-def test_cooldown_blocks_audio_after_speech_ends() -> None:
+def test_cooldown_blocks_audio_after_speech_ends_in_gate_mode() -> None:
+    """In gate mode the post-playback cooldown still silences the mic."""
     guard = EchoGuard()
+    settings.echo_mode = "gate"
     guard.begin_speech("hello")
     guard.end_speech()
     # Cooldown is active right after playback stops.
     assert guard.speaking is False
     assert guard.should_accept_audio() is False
+
+
+def test_filter_mode_allows_audio_after_speech_ends() -> None:
+    """Bug 8: in filter mode the cooldown must not block barge-in.
+
+    The user should be heard immediately after we stop speaking; any playback
+    tail that leaks back is caught by ``is_echo()`` in ``_handle_final_utterance``.
+    """
+    guard = EchoGuard()
+    guard.begin_speech("here is your answer")
+    guard.end_speech()
+    assert guard.should_accept_audio() is True
 
 
 def test_cooldown_expires() -> None:

@@ -212,19 +212,23 @@ class EchoGuard:
     def should_accept_audio(self) -> bool:
         """Whether an incoming mic frame may be fed to the VAD.
 
-        ``False`` during playback in ``gate`` mode and during the cooldown. In
-        ``filter`` mode playback is allowed through (so barge-in works) and only
-        the cooldown applies. ``off`` accepts audio unconditionally.
+        ``False`` during playback in ``gate`` mode (half-duplex, no barge-in)
+        and during the post-TTS cooldown in ``gate`` mode. In ``filter`` mode
+        (the default) playback is allowed through so barge-in works, and the
+        cooldown does not block the user's reply -- the self-echo similarity
+        filter (``is_echo``) catches any playback tail that leaks back into the
+        mic. ``off`` accepts audio unconditionally.
         """
         if settings.echo_mode == "off":
             return True
-        # Bug 8: post-batch cooldown must not block barge-in. In filter mode the
-        # microphone stays open while the assistant plays (so the user can
-        # interrupt); the cooldown then only applies outside speech so the
-        # assistant's own voice doesn't echo back through VAD.
         if self._speaking:
             return settings.echo_mode != "gate"
-        if time.monotonic() < self._cooldown_until:
+        # Bug 8: post-batch cooldown must not block barge-in. In filter mode
+        # the microphone must stay open after we stop speaking so the user can
+        # reply immediately. The echo history + ``is_echo`` similarity filter
+        # already drops any playback tail that leaks back, so the cooldown only
+        # belongs in half-duplex gate mode.
+        if settings.echo_mode == "gate" and time.monotonic() < self._cooldown_until:
             return False
         return True
 

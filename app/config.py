@@ -137,7 +137,6 @@ ENV_VAR_NAMES = [
     "ECHO_SIMILARITY_THRESHOLD",
     "ECHO_HISTORY_SEC",
     "ECHO_COOLDOWN_MS",
-    "GEMINI_API_KEY",
     "DEBUG",
     "LLM_VISION_MODEL",
     "CF_STT_ENABLED",
@@ -179,6 +178,10 @@ ENV_VAR_NAMES = [
     "BRIEFING_EMAIL_TIMEOUT_SEC",
     "BRIEFING_EMAIL_CACHE_SEC",
     "BRIEFING_EMAIL_SKIP_SENSITIVE",
+    "BRIEFING_EMAIL_SMTP_HOST",
+    "BRIEFING_EMAIL_SMTP_PORT",
+    "BRIEFING_EMAIL_SMTP_USER",
+    "BRIEFING_EMAIL_SMTP_PASSWORD",
     "BRIEFING_LLM_POLISH",
     "BRIEFING_LLM_MAX_TOKENS",
     "BRIEFING_LLM_TIMEOUT_SEC",
@@ -488,7 +491,6 @@ class Settings:
     llm_max_history_tokens: int = field(default_factory=lambda: _env_int("LLM_MAX_HISTORY_TOKENS", 2000))
 
     # --- web search -------------------------------------------------------- #
-    gemini_api_key: str = field(default_factory=lambda: _env("GEMINI_API_KEY", "").strip())
     # Debug flag for logging search decisions
     debug: bool = field(default_factory=lambda: _env_bool("DEBUG", False))
 
@@ -632,6 +634,19 @@ class Settings:
     )
     briefing_email_cache_sec: float = field(
         default_factory=lambda: _env_float("BRIEFING_EMAIL_CACHE_SEC", 120.0)
+    )
+    # SMTP for sending email replies (e.g. "write a reply to alwen").
+    briefing_email_smtp_host: str = field(
+        default_factory=lambda: _env("BRIEFING_EMAIL_SMTP_HOST", "smtp.gmail.com")
+    )
+    briefing_email_smtp_port: int = field(
+        default_factory=lambda: _env_int("BRIEFING_EMAIL_SMTP_PORT", 587)
+    )
+    briefing_email_smtp_user: str = field(
+        default_factory=lambda: _env("BRIEFING_EMAIL_SMTP_USER", "")
+    )
+    briefing_email_smtp_password: str = field(
+        default_factory=lambda: _env("BRIEFING_EMAIL_SMTP_PASSWORD", "")
     )
     # Keep one-time codes and password-reset mail out of the spoken briefing.
     briefing_email_skip_sensitive: bool = field(
