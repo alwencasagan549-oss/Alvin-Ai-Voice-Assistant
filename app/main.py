@@ -171,7 +171,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Alvin STT Service",
-    version="0.1.0",
+    version="1.1.3",
     description="Real-time WebSocket speech-to-text ingest for the Alvin voice assistant.",
     lifespan=lifespan,
 )

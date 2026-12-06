@@ -215,14 +215,18 @@ def main() -> None:
                 stderr=sys.stderr,
                 **child_group,
             )
-            time.sleep(1)
+            hud_startup_deadline = time.monotonic() + 5
+            while hud_proc.poll() is None and time.monotonic() < hud_startup_deadline:
+                time.sleep(0.1)
             if hud_proc.poll() is None:
                 state = "hidden (say 'Alvin, wake up')" if args.hidden else "ready"
                 print(f"  [OK] Holographic UI {state}", flush=True)
             else:
                 print("  [ERROR] Holographic UI failed to start", flush=True)
+                cleanup(exit_code=1)
         else:
             print("\n  [ERROR] Cannot launch Holographic UI - PySide6 not available", flush=True)
+            cleanup(exit_code=1)
 
     if args.mic:
         print("\n" + "=" * 60, flush=True)
@@ -265,13 +269,13 @@ def main() -> None:
         while True:
             if backend_proc.poll() is not None:
                 print("ERROR: Backend exited unexpectedly!", flush=True)
-                break
+                cleanup(exit_code=1)
             if hud_proc and hud_proc.poll() is not None and args.hud:
                 print("ERROR: Holographic UI exited unexpectedly!", flush=True)
-                break
+                cleanup(exit_code=1)
             if mic_proc and mic_proc.poll() is not None and args.mic:
                 print("ERROR: Mic client exited unexpectedly!", flush=True)
-                break
+                cleanup(exit_code=1)
             time.sleep(1)
     except KeyboardInterrupt:
         pass

@@ -248,7 +248,11 @@ The installer will:
 3. Install dependencies from `requirements.txt`
 4. Prompt you for API keys (**Tavily is required**; Groq/Cloudflare/Kilo/NVIDIA are optional but recommended)
 5. Write `.env`
-6. Launch the backend + holographic HUD
+6. Ask whether Alvin should start automatically when you sign in (Linux only)
+7. Launch the backend + holographic HUD
+
+If enabled, Alvin starts hidden after desktop sign-in and appears when you say
+**"Alvin, wake up"**. This creates a user-level XDG autostart entry.
 
 Say **"Alvin, wake up"** to reveal the HUD.
 
@@ -534,5 +538,5 @@ Scripts:
 
 ## Roadmap
 
-The **wake-up briefing** shipped in v1.1.2. v1.1.2 is the current release; this
+The **wake-up briefing** shipped in v1.1.2. v1.1.3 is the current release; this
 README describes the current working tree.

@@ -39,6 +39,27 @@ fi
 
 echo "✓ Python $PY_VERSION detected"
 
+# ── 1.1 Install the Linux Qt XCB runtime dependency ─────────────────────────
+if [[ "$(uname -s)" == "Linux" ]] &&
+  ! ldconfig -p 2>/dev/null | grep -F 'libxcb-cursor.so.0' >/dev/null; then
+  if command -v apt-get >/dev/null 2>&1; then
+    echo ""
+    echo "Installing the Qt XCB runtime dependency (libxcb-cursor0) ..."
+    if [[ "$EUID" -eq 0 ]]; then
+      apt-get install -y libxcb-cursor0
+    elif command -v sudo >/dev/null 2>&1; then
+      sudo apt-get install -y libxcb-cursor0
+    else
+      echo "❌ Install libxcb-cursor0 with: sudo apt-get install libxcb-cursor0" >&2
+      exit 1
+    fi
+  else
+    echo "❌ Qt requires the XCB cursor library (libxcb-cursor.so.0)." >&2
+    echo "   Install your distribution's Qt XCB cursor package before continuing." >&2
+    exit 1
+  fi
+fi
+
 # ── 2. Create venv ──────────────────────────────────────────────────────────
 VENV_DIR="$PROJECT_DIR/.venv"
 
@@ -143,6 +164,44 @@ if [ "${SKIP_KEYS:-0}" != "1" ]; then
   echo "✓ .env written at $ENV_FILE"
 fi
 
+# ── 5.1 Optional login startup ──────────────────────────────────────────────
+if [[ "$(uname -s)" == "Linux" && "${ALVIN_ENABLE_AUTOSTART:-0}" == "1" ]]; then
+  CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+  if [[ "$CONFIG_HOME" != /* ]]; then
+    CONFIG_HOME="$HOME/.config"
+  fi
+  AUTOSTART_DIR="$CONFIG_HOME/autostart"
+  AUTOSTART_FILE="$AUTOSTART_DIR/alvin-ai.desktop"
+
+  mkdir -p "$AUTOSTART_DIR"
+  if [[ -f "$AUTOSTART_FILE" ]] && ! grep -Fxq "X-AlvinAI-Managed=true" "$AUTOSTART_FILE"; then
+    echo "❌ Refusing to overwrite an existing, unmanaged $AUTOSTART_FILE" >&2
+    exit 1
+  fi
+
+  desktop_quote() {
+    local value="${1//\\/\\\\}"
+    value="${value//\"/\\\"}"
+    value="${value//%/%%}"
+    printf '"%s"' "$value"
+  }
+
+  cat > "$AUTOSTART_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Alvin AI
+Comment=Start Alvin AI when you sign in
+Exec=$(desktop_quote "$VENV_DIR/bin/python") $(desktop_quote "$PROJECT_DIR/run-all.py") --hud --hidden
+Path=$PROJECT_DIR
+Terminal=false
+StartupNotify=false
+X-GNOME-Autostart-enabled=true
+X-AlvinAI-Managed=true
+EOF
+  chmod 644 "$AUTOSTART_FILE"
+  echo "✓ Alvin will start automatically when you sign in."
+fi
+
 # ── 6. Launch Alvin ─────────────────────────────────────────────────────────
 echo ""
 echo "=============================================="
@@ -152,4 +211,8 @@ echo "Say 'Alvin, wake up' to show the holographic HUD."
 echo "Press Ctrl+C to stop."
 echo ""
 
-exec "$VENV_DIR/bin/python" run-all.py --hud
+if [[ "${ALVIN_ENABLE_AUTOSTART:-0}" == "1" ]]; then
+  exec "$VENV_DIR/bin/python" run-all.py --hud --hidden
+else
+  exec "$VENV_DIR/bin/python" run-all.py --hud
+fi
